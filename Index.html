@@ -1,0 +1,313 @@
+!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Design Capacity Tracker</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect } = React;
+
+        // Custom Icon Component to handle Lucide in this environment
+        const Icon = ({ name, size = 16, className = "" }) => {
+            const [svg, setSvg] = useState("");
+            useEffect(() => {
+                if (window.lucide) {
+                    const iconSvg = window.lucide.createIcons.icons[name];
+                    if (iconSvg) setSvg(iconSvg);
+                }
+            }, [name]);
+            
+            // Simple fallback for standard icons if lucide isn't ready
+            return (
+                <i data-lucide={name} className={className} style={{ width: size, height: size }}></i>
+            );
+        };
+
+        // --- Constants ---
+        const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+        const CAPACITY_HOURS = 8;
+        const PROJECT_MANAGERS = ['Wesley', 'Zane', 'Karen', 'Carly', 'Justin', 'Unassigned'];
+
+        const STATUS_OPTIONS = [
+            { id: 'Not started', label: 'Not started', color: 'bg-slate-200 text-slate-700', icon: 'circle' },
+            { id: 'In progress', label: 'In progress', color: 'bg-orange-100 text-orange-700', icon: 'loader-2' },
+            { id: 'Complete', label: 'Complete', color: 'bg-emerald-100 text-emerald-700', icon: 'check-circle-2' },
+        ];
+
+        const INITIAL_DESIGNERS = [
+            { id: 'd1', name: 'Chris', role: 'Head of Design' },
+            { id: 'd2', name: 'Musa', role: 'Designer' },
+        ];
+
+        const getMonday = (d) => {
+            const date = new Date(d);
+            const day = date.getDay();
+            const diff = date.getDate() - day + (day === 0 ? -6 : 1); 
+            return new Date(date.setDate(diff));
+        };
+
+        const formatDate = (date) => date.toISOString().split('T')[0];
+
+        const INITIAL_TASKS = [
+            { id: 't1', name: 'Strategic Roadmap', pm: 'Wesley', designerId: 'd1', hours: 4, day: 'Monday', weekDate: formatDate(getMonday(new Date())), isUnplanned: false, revisions: 1, status: 'In progress' },
+            { id: 't2', name: 'Feature UI Polish', pm: 'Karen', designerId: 'd2', hours: 6, day: 'Monday', weekDate: formatDate(getMonday(new Date())), isUnplanned: false, revisions: 0, status: 'Not started' },
+        ];
+
+        const App = () => {
+            const [tasks, setTasks] = useState(INITIAL_TASKS);
+            const [dayComments, setDayComments] = useState({});
+            const [designers] = useState(INITIAL_DESIGNERS);
+            const [activeView, setActiveView] = useState('dashboard');
+            const [currentWeekStart, setCurrentWeekStart] = useState(getMonday(new Date()));
+
+            useEffect(() => {
+                if (window.lucide) window.lucide.createIcons();
+            }, [tasks, activeView, currentWeekStart]);
+
+            const weekString = formatDate(currentWeekStart);
+            
+            const navigateWeek = (direction) => {
+                const next = new Date(currentWeekStart);
+                next.setDate(next.getDate() + (direction * 7));
+                setCurrentWeekStart(next);
+            };
+
+            const getDayDate = (dayIndex) => {
+                const d = new Date(currentWeekStart);
+                d.setDate(d.getDate() + dayIndex);
+                return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            };
+
+            const currentWeekTasks = useMemo(() => tasks.filter(t => t.weekDate === weekString), [tasks, weekString]);
+
+            const stats = useMemo(() => {
+                const totalCapacity = designers.length * 5 * CAPACITY_HOURS;
+                const allocatedHours = currentWeekTasks.reduce((sum, t) => sum + t.hours, 0);
+                const unplannedHours = currentWeekTasks.filter(t => t.isUnplanned).reduce((sum, t) => sum + t.hours, 0);
+                const totalRevisions = currentWeekTasks.reduce((sum, t) => sum + t.revisions, 0);
+                
+                const pmStats = {};
+                currentWeekTasks.forEach(t => {
+                    const pmName = t.pm || 'Unassigned';
+                    if (!pmStats[pmName]) pmStats[pmName] = { name: pmName, tasks: 0, revisions: 0 };
+                    pmStats[pmName].tasks += 1;
+                    pmStats[pmName].revisions += t.revisions;
+                });
+
+                return {
+                    totalCapacity, allocatedHours,
+                    utilization: (allocatedHours / totalCapacity) * 100,
+                    unplannedPct: (unplannedHours / (allocatedHours || 1)) * 100,
+                    avgRevisions: totalRevisions / (currentWeekTasks.length || 1),
+                    pmLeaderboard: Object.values(pmStats).map(p => ({ ...p, avg: p.revisions / p.tasks }))
+                };
+            }, [currentWeekTasks, designers]);
+
+            const addTask = (designerId, day) => {
+                const newTask = {
+                    id: Math.random().toString(36).substr(2, 9),
+                    name: 'New Brief', pm: PROJECT_MANAGERS[0], designerId, hours: 2, day,
+                    weekDate: weekString, isUnplanned: false, revisions: 0, status: 'Not started'
+                };
+                setTasks([...tasks, newTask]);
+            };
+
+            const updateTask = (id, field, value) => {
+                setTasks(tasks.map(t => t.id === id ? { ...t, [field]: value } : t));
+            };
+
+            const removeTask = (id) => {
+                setTasks(tasks.filter(t => t.id !== id));
+            };
+
+            const updateDayComment = (designerId, day, text) => {
+                const key = `${designerId}-${weekString}-${day}`;
+                setDayComments(prev => ({ ...prev, [key]: text }));
+            };
+
+            return (
+                <div className="min-h-screen bg-[#F8FAFC] text-slate-900 p-6 lg:p-10">
+                    <header className="max-w-[1600px] mx-auto mb-10 flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-950">Design Capacity Tracker</h1>
+                            <p className="text-slate-500 text-sm mt-1">Design Ops • Internal Roster</p>
+                            <div className="flex items-center gap-2 mt-4 bg-white border border-slate-200 p-1.5 rounded-xl shadow-sm w-fit">
+                                <button onClick={() => navigateWeek(-1)} className="p-2 hover:bg-slate-50 rounded-lg text-slate-400"><i data-lucide="chevron-left"></i></button>
+                                <div className="flex items-center gap-2 px-3 py-1 border-x border-slate-100 min-w-[200px] justify-center">
+                                    <i data-lucide="calendar" className="text-indigo-500 w-4 h-4"></i>
+                                    <span className="text-sm font-semibold">{getDayDate(0)} - {getDayDate(4)}</span>
+                                </div>
+                                <button onClick={() => navigateWeek(1)} className="p-2 hover:bg-slate-50 rounded-lg text-slate-400"><i data-lucide="chevron-right"></i></button>
+                            </div>
+                        </div>
+
+                        <div className="flex bg-white border border-slate-200 rounded-lg p-1 shadow-sm">
+                            <button onClick={() => setActiveView('dashboard')} className={`px-4 py-1.5 text-sm font-medium rounded-md ${activeView === 'dashboard' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500'}`}>Weekly Grid</button>
+                            <button onClick={() => setActiveView('analytics')} className={`px-4 py-1.5 text-sm font-medium rounded-md ${activeView === 'analytics' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500'}`}>Insights</button>
+                        </div>
+                    </header>
+
+                    <main className="max-w-[1600px] mx-auto space-y-8">
+                        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+                            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                                <p className="text-slate-400 font-bold uppercase text-[10px] mb-2">Utilization</p>
+                                <div className="text-2xl font-bold">{stats.utilization.toFixed(1)}%</div>
+                                <p className="text-xs text-slate-500 mt-1">{stats.allocatedHours}h booked</p>
+                            </div>
+                            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                                <p className="text-slate-400 font-bold uppercase text-[10px] mb-2">Unplanned</p>
+                                <div className="text-2xl font-bold">{stats.unplannedPct.toFixed(1)}%</div>
+                                <p className="text-xs text-slate-500 mt-1">Target: &lt;30%</p>
+                            </div>
+                            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                                <p className="text-slate-400 font-bold uppercase text-[10px] mb-2">Avg Churn</p>
+                                <div className="text-2xl font-bold">{stats.avgRevisions.toFixed(1)}</div>
+                                <p className="text-xs text-slate-500 mt-1">Rev per task</p>
+                            </div>
+                            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                                <p className="text-slate-400 font-bold uppercase text-[10px] mb-2">Total Briefs</p>
+                                <div className="text-2xl font-bold">{currentWeekTasks.length}</div>
+                                <p className="text-xs text-slate-500 mt-1">Live tasks</p>
+                            </div>
+                        </section>
+
+                        {activeView === 'dashboard' ? (
+                            <div className="overflow-x-auto">
+                                <table className="w-full border-separate border-spacing-x-4 min-w-[1200px]">
+                                    <thead>
+                                        <tr>
+                                            <th className="text-left py-4 px-2 text-[10px] uppercase font-bold text-slate-400 w-64">Designer</th>
+                                            {DAYS.map(day => <th key={day} className="text-left py-4 px-2 text-[10px] uppercase font-bold text-slate-400">{day}</th>)}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {designers.map(designer => (
+                                            <tr key={designer.id}>
+                                                <td className="py-6 align-top border-b border-slate-100">
+                                                    <h3 className="font-bold text-slate-900">{designer.name}</h3>
+                                                    <p className="text-xs text-slate-500">{designer.role}</p>
+                                                </td>
+                                                {DAYS.map(day => {
+                                                    const dayTasks = currentWeekTasks.filter(t => t.designerId === designer.id && t.day === day);
+                                                    const dayHours = dayTasks.reduce((s, t) => s + t.hours, 0);
+                                                    const commentKey = `${designer.id}-${weekString}-${day}`;
+                                                    return (
+                                                        <td key={day} className="py-4 align-top border-b border-slate-100">
+                                                            <div className={`p-4 rounded-xl border bg-white shadow-sm flex flex-col min-h-[350px] ${dayHours > CAPACITY_HOURS ? 'border-rose-200 bg-rose-50/20' : 'border-slate-200'}`}>
+                                                                <div className="flex justify-between items-center mb-4">
+                                                                    <span className="text-xs font-bold">{dayHours}h / 8h</span>
+                                                                    <button onClick={() => addTask(designer.id, day)} className="w-6 h-6 rounded-full bg-slate-50 flex items-center justify-center hover:bg-indigo-600 hover:text-white transition-colors"><i data-lucide="plus" style={{width:12}}></i></button>
+                                                                </div>
+
+                                                                <div className="space-y-3 flex-grow">
+                                                                    {dayTasks.map(task => {
+                                                                        const status = STATUS_OPTIONS.find(s => s.id === task.status) || STATUS_OPTIONS[0];
+                                                                        return (
+                                                                            <div key={task.id} className={`p-3 rounded-lg border text-xs ${task.isUnplanned ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-200'}`}>
+                                                                                <div className="flex justify-between mb-2">
+                                                                                    <input className="bg-transparent font-bold w-full focus:outline-none" value={task.name} onChange={e => updateTask(task.id, 'name', e.target.value)} />
+                                                                                    <button onClick={() => removeTask(task.id)} className="text-slate-300 hover:text-rose-500"><i data-lucide="trash-2" style={{width:12}}></i></button>
+                                                                                </div>
+                                                                                
+                                                                                <div className="relative mb-3">
+                                                                                    <div className={`flex items-center gap-1.5 px-2 py-1 rounded text-[9px] font-bold uppercase ${status.color}`}>
+                                                                                        <i data-lucide={status.icon} style={{width:10}}></i>
+                                                                                        <span>{task.status}</span>
+                                                                                    </div>
+                                                                                    <select className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" value={task.status} onChange={e => updateTask(task.id, 'status', e.target.value)}>
+                                                                                        {STATUS_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+                                                                                    </select>
+                                                                                </div>
+
+                                                                                <div className="flex gap-2 items-center mb-3">
+                                                                                    <div className="flex items-center gap-1 bg-white px-1.5 py-0.5 rounded border border-slate-100">
+                                                                                        <i data-lucide="clock" style={{width:10}}></i>
+                                                                                        <input type="number" className="w-6 bg-transparent text-center focus:outline-none" value={task.hours} onChange={e => updateTask(task.id, 'hours', Number(e.target.value))} />
+                                                                                    </div>
+                                                                                    <div className="flex items-center gap-1 bg-white px-1.5 py-0.5 rounded border border-slate-100">
+                                                                                        <i data-lucide="refresh-ccw" style={{width:10}}></i>
+                                                                                        <input type="number" className="w-6 bg-transparent text-center focus:outline-none" value={task.revisions} onChange={e => updateTask(task.id, 'revisions', Number(e.target.value))} />
+                                                                                    </div>
+                                                                                </div>
+
+                                                                                <div className="flex justify-between items-center pt-2 border-t border-slate-200/50">
+                                                                                    <select className="text-[9px] font-bold uppercase bg-transparent border-none p-0 focus:ring-0" value={task.pm} onChange={e => updateTask(task.id, 'pm', e.target.value)}>
+                                                                                        {PROJECT_MANAGERS.map(p => <option key={p} value={p}>{p}</option>)}
+                                                                                    </select>
+                                                                                    <button onClick={() => updateTask(task.id, 'isUnplanned', !task.isUnplanned)} className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${task.isUnplanned ? 'bg-orange-500 text-white' : 'bg-slate-200 text-slate-500'}`}>{task.isUnplanned ? 'Urgent' : 'Regular'}</button>
+                                                                                </div>
+                                                                            </div>
+                                                                        )
+                                                                    })}
+                                                                </div>
+
+                                                                <div className="mt-4 pt-4 border-t border-slate-100">
+                                                                    <div className="flex items-center gap-2 mb-2 text-slate-400">
+                                                                        <i data-lucide="message-square" style={{width:12}}></i>
+                                                                        <span className="text-[10px] font-bold uppercase">Daily Notes</span>
+                                                                    </div>
+                                                                    <textarea className="w-full h-16 bg-slate-50 border border-slate-100 rounded-lg p-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-100 resize-none" placeholder="Briefing notes..." value={dayComments[commentKey] || ''} onChange={e => updateDayComment(designer.id, day, e.target.value)} />
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 bg-white p-8 rounded-2xl border border-slate-200 shadow-sm">
+                                <div>
+                                    <h2 className="text-lg font-bold mb-6 flex items-center gap-2">
+                                        <i data-lucide="bar-chart-3" className="text-indigo-500"></i> PM Analysis
+                                    </h2>
+                                    <div className="space-y-4">
+                                        {stats.pmLeaderboard.map(pm => (
+                                            <div key={pm.name} className="flex justify-between items-center py-3 border-b border-slate-50">
+                                                <span className="font-medium">{pm.name}</span>
+                                                <div className="flex items-center gap-4">
+                                                    <span className="text-xs text-slate-400">{pm.tasks} tasks</span>
+                                                    <span className="font-bold">{pm.avg.toFixed(1)} avg rev</span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div className="bg-slate-50 p-6 rounded-xl">
+                                    <h2 className="text-lg font-bold mb-4">Week Summary</h2>
+                                    <p className="text-sm text-slate-600 leading-relaxed italic">
+                                        The utilization for this week is at {stats.utilization.toFixed(1)}%. 
+                                        {stats.unplannedPct > 30 ? " High volume of unplanned work detected." : " Workload remains predictable."}
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                    <footer className="max-w-[1600px] mx-auto mt-20 pt-6 border-t border-slate-200 flex justify-between text-[10px] font-bold uppercase text-slate-400">
+                        <span>DesignOps Dashboard</span>
+                        <div className="flex items-center gap-2"><div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div> System Live</div>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
